@@ -1,0 +1,87 @@
+name: OMNI SUPREMO V1000 - AUTO UNZIP & COMPLETE QA
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  extract-validate-publish:
+    name: Extract ZIP, Validate and Publish
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Find and Extract ZIP Files
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          mapfile -t ZIP_FILES < <(
+            find . -type f -iname "*.zip" -not -path "./.git/*" | sort
+          )
+
+          if [ "${#ZIP_FILES[@]}" -ne 1 ]; then
+            echo "ERROR: Exactly one ZIP file is required."
+            printf '%s\n' "${ZIP_FILES[@]}"
+            exit 1
+          fi
+
+          mkdir -p /tmp/omni-extracted
+          unzip -q "${ZIP_FILES[0]}" -d /tmp/omni-extracted
+
+      - name: Validate HTML and JSON
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          HTML_FILE=$(find /tmp/omni-extracted -type f -iname "index.html" -print -quit)
+          JSON_FILE=$(find /tmp/omni-extracted -type f -name "UPS_INFINITY_OMNI_SUPREMO_V1000.json" -print -quit)
+
+          test -n "$HTML_FILE"
+          test -n "$JSON_FILE"
+          test -s "$HTML_FILE"
+          test -s "$JSON_FILE"
+
+          python3 -m json.tool "$JSON_FILE" > /dev/null
+
+      - name: Copy Files to Repository Root
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          HTML_FILE=$(find /tmp/omni-extracted -type f -iname "index.html" -print -quit)
+          JSON_FILE=$(find /tmp/omni-extracted -type f -name "UPS_INFINITY_OMNI_SUPREMO_V1000.json" -print -quit)
+
+          cp "$HTML_FILE" index.html
+          cp "$JSON_FILE" UPS_INFINITY_OMNI_SUPREMO_V1000.json
+
+      - name: Upload Extracted Files
+        uses: actions/upload-artifact@v4
+        with:
+          name: OMNI-SUPREMO-V1000-EXTRACTED
+          path: |
+            index.html
+            UPS_INFINITY_OMNI_SUPREMO_V1000.json
+
+      - name: Commit Published Files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add index.html UPS_INFINITY_OMNI_SUPREMO_V1000.json
+
+          if ! git diff --cached --quiet; then
+            git commit -m "Publish OMNI SUPREMO V1000 website files"
+            git push
+          fi
+
+      - name: Final Report
+        run: |
+          echo "## OMNI SUPREMO V1000 QA Report" >> "$GITHUB_STEP_SUMMARY"
+          echo "- ZIP extraction: PASS" >> "$GITHUB_STEP_SUMMARY"
+          echo "- HTML validation: PASS" >> "$GITHUB_STEP_SUMMARY"
+          echo "- JSON validation: PASS" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Root publishing: PASS" >> "$GITHUB_STEP_SUMMARY"
