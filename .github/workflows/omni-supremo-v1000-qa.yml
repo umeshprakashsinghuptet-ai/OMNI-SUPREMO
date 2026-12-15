@@ -1,36 +1,79 @@
-# This is a basic workflow to help you get started with Actions
+name: OMNI SUPREMO V1000 - AUTO UNZIP & QA
 
-name: CI
+# Description:
+# Automatically finds ZIP packages, extracts their contents,
+# and uploads the extracted files as a GitHub Actions artifact.
 
-# Controls when the workflow will run
 on:
-  # Triggers the workflow on push or pull request events but only for the "main" branch
-  push:
-    branches: [ "main" ]
-  pull_request:
-    branches: [ "main" ]
-
-  # Allows you to run this workflow manually from the Actions tab
   workflow_dispatch:
 
-# A workflow run is made up of one or more jobs that can run sequentially or in parallel
+permissions:
+  contents: read
+
 jobs:
-  # This workflow contains a single job called "build"
-  build:
-    # The type of runner that the job will run on
+  unzip-and-qa:
+    name: Extract ZIP and Validate Files
     runs-on: ubuntu-latest
 
-    # Steps represent a sequence of tasks that will be executed as part of the job
     steps:
-      # Checks-out your repository under $GITHUB_WORKSPACE, so your job can access it
-      - uses: actions/checkout@v4
+      - name: Checkout Repository
+        uses: actions/checkout@v4
 
-      # Runs a single command using the runners shell
-      - name: Run a one-line script
-        run: echo Hello, world!
-
-      # Runs a set of commands using the runners shell
-      - name: Run a multi-line script
+      - name: Find and Extract ZIP Files
+        shell: bash
         run: |
-          echo Add other actions to build,
-          echo test, and deploy your project.
+          set -euo pipefail
+
+          mkdir -p extracted
+
+          mapfile -d '' zip_files < <(
+            find . -type f -iname "*.zip" \
+              -not -path "./.git/*" -print0
+          )
+
+          if [ "${#zip_files[@]}" -eq 0 ]; then
+            echo "FAIL: No ZIP file found in repository."
+            exit 1
+          fi
+
+          for zip_file in "${zip_files[@]}"; do
+            filename=$(basename "$zip_file")
+            folder="${filename%.*}"
+
+            echo "Extracting: $zip_file"
+
+            mkdir -p "extracted/$folder"
+            unzip -o "$zip_file" -d "extracted/$folder"
+
+            echo "PASS: $filename extracted."
+          done
+
+      - name: Check Extracted Files
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          echo "Checking extracted files..."
+
+          find extracted -type f -print
+
+          if [ -z "$(find extracted -type f -print -quit)" ]; then
+            echo "FAIL: No extracted files found."
+            exit 1
+          fi
+
+          echo "PASS: Extracted files are available."
+
+      - name: Upload Extracted Files
+        uses: actions/upload-artifact@v4
+        with:
+          name: OMNI-SUPREMO-V1000-EXTRACTED
+          path: extracted/
+          if-no-files-found: error
+
+      - name: Final Report
+        run: |
+          echo "## OMNI SUPREMO V1000 - UNZIP REPORT" >> "$GITHUB_STEP_SUMMARY"
+          echo "- ZIP extraction: PASS" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Extracted files check: PASS" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Artifact upload: Completed if this step is reached" >> "$GITHUB_STEP_SUMMARY"
